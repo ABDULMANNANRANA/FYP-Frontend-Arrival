@@ -76,6 +76,10 @@ const goToLogin = navigation => {
 /** Map any backend Type string to a stable UI kind. */
 const kindOf = rawType => {
   const type = String(rawType || '').toLowerCase();
+  // "GroupArrived" must be matched BEFORE 'group', otherwise the generic
+  // group rule swallows it. It must also be matched before 'done', since
+  // the message body talks about finished arrivals.
+  if (type.includes('arriv')) return 'arrival';
   if (type.includes('mention')) return 'mention';
   if (type.includes('forward')) return 'forward';
   if (type.includes('pick')) return 'picked';
@@ -90,6 +94,7 @@ const kindOf = rawType => {
 };
 
 const TYPE_META = {
+  arrival: { label: 'EVERYONE ARRIVED', icon: 'people-circle', color: '#099D9F' },
   created: { label: 'TASK CREATED', icon: 'add-circle', color: '#2563EB' },
   assigned: { label: 'ASSIGNED TO YOU', icon: 'person-add', color: '#4F46E5' },
   done: { label: 'TASK COMPLETED', icon: 'checkmark-done-circle', color: '#16A34A' },
@@ -322,6 +327,18 @@ const NotificationScreen = () => {
     item => {
       if (!item.isRead) markAsRead(item.notificationId);
       if (!item.taskId) return;
+
+      // "All members have arrived" — the creator's one and only alert for
+      // a group arrival task. Take them straight to the arrivals board
+      // rather than the task detail, because the question they have is
+      // "who is here?", not "what was the task?".
+      if (item.kind === 'arrival') {
+        navigation.navigate('GroupArrivalScreen', {
+          taskId: item.taskId,
+          title: item.taskTitle,
+        });
+        return;
+      }
 
       // FIXED: group tasks open the GROUP overview (backend now sends
       // groupId/groupName). The old screen always opened the personal
@@ -762,6 +779,8 @@ const styles = StyleSheet.create({
   navBtn: { alignItems: 'center', minWidth: 58 },
   navLabel: { color: '#CBD5E1', fontSize: 10, fontWeight: '600', marginTop: 3 },
 });
+
+
 
 
 

@@ -321,6 +321,26 @@ const GroupDashboard = ({ navigation, route }) => {
         task?.geofenceRadiusMeters ??
         task?.GeofenceRadiusMeters ??
         200,
+
+      isGroupArrival:
+        task?.isGroupArrival ??
+        task?.IsGroupArrival ??
+        false,
+
+      destinationName:
+        task?.destinationName ||
+        task?.DestinationName ||
+        "",
+
+      destinationAddress:
+        task?.destinationAddress ||
+        task?.DestinationAddress ||
+        "",
+
+      groupArrivalStatus:
+        task?.groupArrivalStatus ??
+        task?.GroupArrivalStatus ??
+        null,
     };
   }, [groupId]);
 
@@ -1588,6 +1608,44 @@ const GroupDashboard = ({ navigation, route }) => {
                               )}
                           </Text>
                         ) : null}
+
+                        {task.isGroupArrival ? (
+                          <TouchableOpacity
+                            onPress={(event) => {
+                              event?.stopPropagation?.();
+
+                              navigation.navigate(
+                                "GroupArrivalScreen",
+                                {
+                                  taskId: Number(task.id),
+                                  title: task.title,
+                                }
+                              );
+                            }}
+                            activeOpacity={0.75}
+                            style={[
+                              styles.arrivalChip,
+                              { borderColor: "#099D9F" },
+                            ]}
+                          >
+                            <Icon
+                              name="people-outline"
+                              size={13}
+                              color="#099D9F"
+                            />
+
+                            <Text
+                              style={[
+                                styles.arrivalChipText,
+                                { color: "#099D9F" },
+                              ]}
+                            >
+                              {task.groupArrivalStatus === "AllArrived"
+                                ? "EVERYONE ARRIVED"
+                                : "VIEW ARRIVALS"}
+                            </Text>
+                          </TouchableOpacity>
+                        ) : null}
                       </View>
 
                       <View
@@ -2172,6 +2230,24 @@ const styles = StyleSheet.create({
     textTransform: "uppercase",
   },
 
+  arrivalChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    alignSelf: "flex-start",
+    gap: 4,
+    marginTop: 7,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 20,
+    borderWidth: 1,
+  },
+
+  arrivalChipText: {
+    fontSize: 9,
+    fontWeight: "800",
+    letterSpacing: 0.3,
+  },
+
   actionSection: {
     marginTop: 10,
   },
@@ -2236,6 +2312,52 @@ const styles = StyleSheet.create({
     marginTop: 3,
   },
 });
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 

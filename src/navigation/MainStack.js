@@ -18,6 +18,7 @@ import ClashTaskScreen from '../screens/Tasks/ClashTaskScreen';
 import AddMember from '../screens/Managment/AddMember';
 import CreateGroup from '../screens/Managment/CreateGroup';
 import TaskGroupOverviewScreen from '../screens/Tasks/TaskGroupOverviewScreen';
+import GroupArrivalScreen from '../screens/Tasks/GroupArrivalScreen';
 import GroupMembersScreen from '../screens/Managment/GroupMember';
 
 import ForwardTaskTo from '../screens/Managment/ForwardTaskTo';
@@ -128,6 +129,12 @@ const MainStack = () => {
       <Stack.Screen
         name="TaskOverviewScreen"
         component={TaskOverviewScreen}
+      />
+
+      {/* Group Arrival Alert — "has everyone turned up?" */}
+      <Stack.Screen
+        name="GroupArrivalScreen"
+        component={GroupArrivalScreen}
       />
 
       <Stack.Screen
