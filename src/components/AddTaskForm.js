@@ -41,6 +41,10 @@ const AddTaskForm = ({ navigation, route, mode }) => {
   const [geofence, setGeofence] = useState(() => draft?.geofence || ({ latitude: null, longitude: null,
     geofenceRadiusMeters: DEFAULT_GEOFENCE_RADIUS_METERS, geofenceEnabled: true }));
   const [mentionedUserIds, setMentionedUserIds] = useState(draft?.mentionedUserIds || []);
+  const [isGroupArrival, setIsGroupArrival] = useState(draft?.isGroupArrival || false);
+  const [requiredMemberIds, setRequiredMemberIds] = useState(draft?.requiredMemberIds || []);
+  const [destinationName, setDestinationName] = useState(draft?.destinationName || '');
+  const [destinationAddress, setDestinationAddress] = useState(draft?.destinationAddress || '');
   const [members, setMembers] = useState([]);
   const [membersGroupId, setMembersGroupId] = useState(null);
   const [membersLoading, setMembersLoading] = useState(false);
@@ -94,6 +98,8 @@ const AddTaskForm = ({ navigation, route, mode }) => {
 
   const chooseRecipient = key => {
     if (key === recipients.selectedKey) return;
+    setIsGroupArrival(false);
+    setRequiredMemberIds([]);
     setMentionedUserIds([]);
     setMembers([]);
     setMembersGroupId(null);
@@ -101,8 +107,14 @@ const AddTaskForm = ({ navigation, route, mode }) => {
   };
   const changeMode = next => {
     if (locked || next.key === mode) return;
+    if (next.key !== 'location') {
+      setIsGroupArrival(false);
+      setRequiredMemberIds([]);
+    }
     navigation.replace(next.screen, { draft: { title, description, date: date.toISOString(),
       recipientKey: recipients.selectedKey, geofence, mentionedUserIds,
+      isGroupArrival: next.key === 'location' && isGroupArrival,
+      requiredMemberIds: next.key === 'location' ? requiredMemberIds : [], destinationName, destinationAddress,
       locationSchedule: mode === 'location' ? locationSchedule : mode } });
   };
   const changeDate = (event, value) => {
@@ -117,7 +129,9 @@ const AddTaskForm = ({ navigation, route, mode }) => {
   };
   const groupReady = !groupId || (!membersLoading && !membersError && membersGroupId === groupId);
   const placeReady = mode !== 'location' || (!!taskCoordinates(geofence) && !!locationSchedule);
-  const canSubmit = !locked && recipients.ready && groupReady && placeReady && !!title.trim() && !!description.trim();
+  const supportedArrivalRadius = [100, 200, 500].includes(Number(geofence?.geofenceRadiusMeters));
+  const canSubmit = !locked && recipients.ready && groupReady && placeReady && !!title.trim() && !!description.trim() &&
+    (!isGroupArrival || (mode === 'location' && selected?.type === 'group' && supportedArrivalRadius && requiredMemberIds.length > 0));
   const submit = async () => {
     // A ref closes the rapid-double-tap window before React updates disabled state.
     if (busy.current || submitted) return;
@@ -126,12 +140,14 @@ const AddTaskForm = ({ navigation, route, mode }) => {
     setSaving(true);
     try {
       const payload = createTaskPayload({ mode, locationSchedule, title, description, date,
-        recipient: selected, geofence, mentionedUserIds });
+        recipient: selected, geofence, mentionedUserIds, isGroupArrival,
+        requiredMemberIds, destinationName: destinationName || title, destinationAddress });
       const result = await apiClient('/Managment/task', { method: 'POST', body: JSON.stringify(payload) });
       if (!result?.success || !result?.data?.id) throw new Error('The server did not confirm task creation.');
       setSubmitted(true);
       refreshSelfTaskReminders();
-      const message = selected.type === 'contact' ? `Task assigned to ${selected.name}. It will appear in their personal dashboard.`
+      const message = isGroupArrival ? 'Arrival task created. Required members can open the Arrivals screen and share their location while travelling.'
+        : selected.type === 'contact' ? `Task assigned to ${selected.name}. It will appear in their personal dashboard.`
         : selected.type === 'group' ? `Task added to ${selected.name}. Group members can pick it.`
           : 'Your personal task has been created.';
       Alert.alert('Task created', message, [{ text: 'OK', onPress: () => {
@@ -216,7 +232,52 @@ const AddTaskForm = ({ navigation, route, mode }) => {
             </View> : null}
           </View>
           {mode === 'location' ? <View pointerEvents={locked ? 'none' : 'auto'}>
-            <LocationCard value={geofence} onChange={patch => setGeofence(current => ({ ...current, ...patch }))} navigation={navigation} />
+            <LocationCard value={geofence} onChange={patch => setGeofence(current => ({ ...current, ...patch }))} navigation={navigation} arrivalMode={isGroupArrival} />
+          </View> : null}
+          {mode === 'location' && selected?.type === 'group' ? <View style={[styles.card, { backgroundColor: surface, borderColor: isGroupArrival ? primary : border }]}>
+            <Text style={[styles.label, { color: text }]}>Select location task type</Text>
+            <View style={styles.modeRow}>
+              {[{ arrival: true, title: 'Arrival Alert', detail: 'Notify the owner when required members arrive.', icon: 'location' },
+                { arrival: false, title: 'Pick Task', detail: 'Create a normal shared group task.', icon: 'people' }].map(option => (
+                <TouchableOpacity key={option.title} disabled={locked} onPress={() => { setIsGroupArrival(option.arrival); if (!option.arrival) setRequiredMemberIds([]); }}
+                  accessibilityRole="radio" accessibilityState={{ selected: isGroupArrival === option.arrival }}
+                  style={[styles.typeChoice, { borderColor: isGroupArrival === option.arrival ? primary : border, backgroundColor: input }]}>
+                  <View style={styles.typeChoiceTop}>
+                    <Icon name={option.icon} size={20} color={isGroupArrival === option.arrival ? primary : muted} />
+                    <Icon name={isGroupArrival === option.arrival ? 'radio-button-on' : 'radio-button-off'} size={19} color={primary} />
+                  </View>
+                  <Text style={[styles.modeLabel, { color: text }]}>{option.title}</Text>
+                  <Text style={[styles.helper, { color: muted }]}>{option.detail}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+            {isGroupArrival ? <>
+              <Text style={[styles.label, { color: text }]}>Destination name</Text>
+              <TextInput value={destinationName} onChangeText={setDestinationName} editable={!locked}
+                placeholder="e.g. Restaurant XYZ" placeholderTextColor={muted}
+                style={[styles.input, { color: text, backgroundColor: input, borderColor: border }]} />
+              <Text style={[styles.label, { color: text }]}>Destination address (optional)</Text>
+              <TextInput value={destinationAddress} onChangeText={setDestinationAddress} editable={!locked}
+                placeholder="Street, area, city" placeholderTextColor={muted}
+                style={[styles.input, { color: text, backgroundColor: input, borderColor: border }]} />
+              <Text style={[styles.helper, { color: muted }]}>Select exactly one arrival radius. Each task keeps its own radius.</Text>
+              <View style={styles.modeRow}>{[100, 200, 500].map(radius => <TouchableOpacity key={radius} disabled={locked}
+                onPress={() => setGeofence(current => ({ ...current, geofenceRadiusMeters: radius }))}
+                accessibilityRole="radio" accessibilityState={{ selected: Number(geofence?.geofenceRadiusMeters) === radius }}
+                style={[styles.mode, { borderColor: Number(geofence?.geofenceRadiusMeters) === radius ? primary : border, backgroundColor: input }]}>
+                <Icon name={Number(geofence?.geofenceRadiusMeters) === radius ? 'radio-button-on' : 'radio-button-off'} size={19} color={primary} />
+                <Text style={[styles.modeLabel, { color: text }]}>{radius} m</Text>
+              </TouchableOpacity>)}</View>
+              <Text style={[styles.label, { color: text }]}>Required members</Text>
+              {members.map(member => { const id = Number(member.userId); const checked = requiredMemberIds.includes(id); return <TouchableOpacity key={`required-${id}`} disabled={locked}
+                onPress={() => setRequiredMemberIds(current => checked ? current.filter(value => value !== id) : [...current, id])}
+                style={styles.member} accessibilityRole="checkbox" accessibilityState={{ checked }}>
+                <Icon name={checked ? 'checkbox' : 'square-outline'} size={22} color={primary} />
+                <Text style={[styles.memberName, { color: text }]}>{member.name || member.firstName || 'Group member'}</Text>
+              </TouchableOpacity>; })}
+              {membersLoading ? <ActivityIndicator color={primary} /> : null}
+              {!membersLoading && !members.length ? <Text style={[styles.helper, { color: muted }]}>No registered members are available to select.</Text> : null}
+            </> : null}
           </View> : null}
           {groupId ? <View style={[styles.card, { backgroundColor: surface, borderColor: border }]}>
             <Text style={[styles.label, { color: text }]}>Mention group members (optional)</Text>
@@ -252,6 +313,7 @@ const styles = StyleSheet.create({
   recipientNote: { flexDirection: 'row', gap: 9, borderTopWidth: 1, paddingTop: 13, alignItems: 'flex-start' }, noteText: { flex: 1, lineHeight: 18, fontSize: 12 },
   modeRow: { flexDirection: 'row', gap: 8, marginBottom: 22 }, mode: { flex: 1, borderRadius: 11, borderWidth: 1, paddingVertical: 12, paddingHorizontal: 6, alignItems: 'center', gap: 6 },
   modeLabel: { fontSize: 12, fontWeight: '600', textAlign: 'center' }, scheduleChoices: { marginBottom: 18 }, scheduleOption: { flexDirection: 'row', alignItems: 'center', gap: 9, paddingVertical: 10 },
+  typeChoice: { flex: 1, borderRadius: 11, borderWidth: 1, padding: 10, gap: 7 }, typeChoiceTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   dateField: { minHeight: 48, borderWidth: 1, borderRadius: 11, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 13, marginBottom: 16 }, dateText: { fontSize: 14 },
   done: { alignSelf: 'flex-end' }, retry: { fontWeight: '700', paddingVertical: 10 }, helper: { fontSize: 12, lineHeight: 19, marginBottom: 10 },
   member: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 11 }, memberName: { fontSize: 14, flex: 1 }, error: { color: '#DC2626', fontSize: 12, lineHeight: 18 },

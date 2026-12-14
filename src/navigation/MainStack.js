@@ -1,5 +1,6 @@
 import React, { useEffect } from 'react';
 import { startSelfTaskReminders } from '../utils/reminderScheduler';
+import { startGroupArrivalNotificationWatcher } from '../utils/notificationWatcher';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 
 import HomeDashboard from '../screens/Tasks/HomeDashboard';
@@ -38,7 +39,14 @@ import ChangePasswordScreen from '../screens/User/ChangePasswordScreen';
 const Stack = createNativeStackNavigator();
 
 const MainStack = () => {
-  useEffect(() => startSelfTaskReminders(), []);
+  useEffect(() => {
+    const stopReminders = startSelfTaskReminders();
+    const stopArrivalNotifications = startGroupArrivalNotificationWatcher();
+    return () => {
+      stopReminders?.();
+      stopArrivalNotifications?.();
+    };
+  }, []);
   return (
     <Stack.Navigator
       initialRouteName="HomeDashboard"

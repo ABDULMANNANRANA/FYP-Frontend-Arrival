@@ -228,6 +228,7 @@ export const buildOsmMapHtml = ({
 
       // Where the user currently is (if we have a GPS fix).
       var userMarker = null;
+      var memberLayer = L.layerGroup().addTo(map);
 
       if (USER) {
         userMarker = L.circleMarker(USER, {
@@ -286,6 +287,26 @@ export const buildOsmMapHtml = ({
           }).addTo(map);
         }
 
+        return true;
+      };
+
+      window.setMembers = function (items) {
+        memberLayer.clearLayers();
+        (Array.isArray(items) ? items : []).forEach(function (member) {
+          var lat = Number(member.latitude), lng = Number(member.longitude);
+          if (!isFinite(lat) || !isFinite(lng)) return;
+          var arrived = member.arrivalStatus === 'ARRIVED' || member.hasArrived === true;
+          var left = member.arrivalStatus === 'LEFT LOCATION';
+          var marker = L.circleMarker([lat, lng], {
+            radius: 8, color: '#ffffff', weight: 2,
+            fillColor: arrived ? '#16A34A' : (left ? '#F97316' : '#7C3AED'),
+            fillOpacity: 1,
+          }).addTo(memberLayer);
+          var safeName = String(member.name || 'Member').replace(/[&<>"']/g, function (c) {
+            return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c];
+          });
+          marker.bindTooltip(safeName + ' · ' + String(member.arrivalStatus || (arrived ? 'ARRIVED' : 'ON THE WAY')));
+        });
         return true;
       };
 

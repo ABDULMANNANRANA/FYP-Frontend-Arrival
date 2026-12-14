@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -14,6 +14,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Icon from '@react-native-vector-icons/ionicons';
 import { useFocusEffect } from '@react-navigation/native';
+import WebView from 'react-native-webview';
 
 import { useTheme } from '../../context/ThemeContext';
 import {
@@ -28,11 +29,17 @@ import {
   getArrivalStatus,
   groupArrivalMessage,
   lastSeenLabel,
+  advanceDemoTrip,
+  markArrivalTaskDone,
   resetArrival,
+  resetDemoTrip,
+  startDemoTrip,
   startArrivalTracking,
+  stopDemoTrip,
   STATUS_POLL_MS,
 } from '../../services/groupArrival';
 import { openAppSettings } from '../../services/location';
+import { buildOsmMapHtml } from '../../services/osmMap';
 
 /**
  * GroupArrivalScreen
@@ -71,9 +78,21 @@ const GroupArrivalScreen = ({ navigation, route }) => {
   const [checkingIn, setCheckingIn] = useState(false);
   const [tracking, setTracking] = useState(false);
   const [gpsProblem, setGpsProblem] = useState('');
+  const [mapReady, setMapReady] = useState(false);
+  const [demoBusy, setDemoBusy] = useState(false);
 
   const tracker = useRef(null);
   const pollTimer = useRef(null);
+  const demoTimer = useRef(null);
+  const demoStepInFlight = useRef(false);
+  const mapRef = useRef(null);
+  const demoAlertedCycle = useRef(null);
+  const isCancelled = status?.groupArrivalStatus === 'Cancelled';
+  const displayedMembers = status?.demoTrip?.members || status?.members || [];
+  const viewerDemoRecord = (status?.demoTrip?.members || []).find(
+    member => Number(member.userId) === Number(status?.viewerUserId),
+  );
+  const viewerDemoIsRunning = viewerDemoRecord?.isRunning === true;
 
   // ---------------------------------------------------------------- theme
   // ThemeContext exposes only: bg, text, card, bottomNav, activeTab,
@@ -134,8 +153,8 @@ const GroupArrivalScreen = ({ navigation, route }) => {
 
   // The API reports `isViewerRequired` per viewer, so the app never has to
   // guess — and never starts a watcher for a bystander.
-  useEffect(() => {
-    if (!status || tracking || !status.isViewerRequired) {
+  const startSharing = useCallback(() => {
+    if (!status?.isViewerRequired || tracking || isCancelled) {
       return;
     }
 
@@ -147,6 +166,8 @@ const GroupArrivalScreen = ({ navigation, route }) => {
       },
       onPermissionDenied: () => {
         setGpsProblem('Location permission is needed to record your arrival.');
+        setTracking(false);
+        tracker.current = null;
       },
       onError: failure => {
         const message = String(failure?.message || '');
@@ -159,8 +180,7 @@ const GroupArrivalScreen = ({ navigation, route }) => {
 
     setTracking(true);
 
-    return () => stopTracking();
-  }, [status?.isViewerRequired, taskId, load, stopTracking]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [status?.isViewerRequired, tracking, isCancelled, taskId, load]);
 
   // ---------------------------------------------------------------- polling
 
@@ -182,6 +202,69 @@ const GroupArrivalScreen = ({ navigation, route }) => {
       };
     }, [load, stopTracking]),
   );
+
+  useEffect(() => () => {
+    if (demoTimer.current) clearInterval(demoTimer.current);
+  }, []);
+
+  const mapHtml = useMemo(() => buildOsmMapHtml({
+    latitude: status?.latitude,
+    longitude: status?.longitude,
+    radius: Number(status?.geofenceRadiusMeters) || 200,
+    readOnly: true,
+  }), [status?.latitude, status?.longitude, status?.geofenceRadiusMeters]);
+  const mapSource = useMemo(() => ({ html: mapHtml }), [mapHtml]);
+
+  useEffect(() => {
+    if (!mapReady || !status || !mapRef.current) return;
+    const source = status.demoTrip ? status.demoTrip.members : status.members;
+    const pins = (source || []).map(member => ({
+      name: member.name,
+      latitude: member.latitude ?? member.lastLatitude,
+      longitude: member.longitude ?? member.lastLongitude,
+      hasArrived: member.hasArrived,
+      arrivalStatus: member.arrivalStatus || (member.hasArrived ? 'ARRIVED' : 'ON THE WAY'),
+    })).filter(member => Number.isFinite(Number(member.latitude)) && Number.isFinite(Number(member.longitude)));
+    const json = JSON.stringify(pins).replace(/</g, '\\u003c');
+    mapRef.current.injectJavaScript(`window.setMembers(${json}); true;`);
+  }, [status, mapReady]);
+
+  useEffect(() => {
+    if (!viewerDemoIsRunning || demoTimer.current) return undefined;
+    demoTimer.current = setInterval(async () => {
+      if (demoStepInFlight.current) return;
+      demoStepInFlight.current = true;
+      try {
+        const result = await advanceDemoTrip(taskId);
+        await load({ silent: true });
+        if ((result?.data?.memberArrived || result?.data?.allArrived) && demoTimer.current) {
+          clearInterval(demoTimer.current);
+          demoTimer.current = null;
+        }
+      } catch (failure) {
+        setGpsProblem(failure?.message || 'Demo trip could not advance.');
+      } finally {
+        demoStepInFlight.current = false;
+      }
+    }, 1000);
+    return () => {
+      if (demoTimer.current) {
+        clearInterval(demoTimer.current);
+        demoTimer.current = null;
+      }
+    };
+  }, [viewerDemoIsRunning, taskId, load]);
+
+  useEffect(() => {
+    const demo = status?.demoTrip;
+    if (!status?.isTaskCreator || !demo?.allArrived || !demo?.arrivalNotified || !demo?.completedAt) return;
+    if (demoAlertedCycle.current === demo.completedAt) return;
+    demoAlertedCycle.current = demo.completedAt;
+    Alert.alert(
+      'DEMO MODE — Everyone has arrived',
+      `All required members reached ${status.destinationName || 'the destination'} in the demo. You can come now! Real GPS arrival records were not changed.`,
+    );
+  }, [status?.demoTrip, status?.destinationName, status?.isTaskCreator]);
 
   // ---------------------------------------------------------------- actions
 
@@ -311,6 +394,78 @@ const GroupArrivalScreen = ({ navigation, route }) => {
     }
   };
 
+  const handleDemoTrip = async () => {
+    if (demoBusy) return;
+    setDemoBusy(true);
+    try {
+      if (viewerDemoRecord?.isRunning) {
+        await stopDemoTrip(taskId);
+        if (demoTimer.current) clearInterval(demoTimer.current);
+        demoTimer.current = null;
+      } else {
+        if (viewerDemoRecord?.hasArrived) {
+          Alert.alert('Demo arrival recorded', 'You have already arrived in this demo cycle. The task creator can reset the demo for another run.');
+          return;
+        }
+        await startDemoTrip(taskId);
+      }
+      await load();
+    } catch (failure) {
+      Alert.alert('Demo trip unavailable', failure?.message || 'Please try again.');
+    } finally {
+      setDemoBusy(false);
+    }
+  };
+
+  const handleResetDemoTrip = () => {
+    Alert.alert(
+      'Reset demo cycle?',
+      'This clears simulated member positions and the demo alert state. It does not change real GPS arrivals.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Reset Demo',
+          style: 'destructive',
+          onPress: async () => {
+            setDemoBusy(true);
+            try {
+              await resetDemoTrip(taskId);
+              demoAlertedCycle.current = null;
+              await load();
+            } catch (failure) {
+              Alert.alert('Could not reset demo', failure?.message || 'Please try again.');
+            } finally {
+              setDemoBusy(false);
+            }
+          },
+        },
+      ],
+    );
+  };
+
+  const handleMarkDone = async () => {
+    if (acting) return;
+    setActing(true);
+    try {
+      const result = await markArrivalTaskDone(taskId);
+      if (!result?.success) throw new Error(result?.message || 'Task could not be marked Done.');
+      stopTracking();
+      await load();
+      Alert.alert('Task completed', 'All required members arrived and the task is now Done.');
+    } catch (failure) {
+      Alert.alert('Could not mark Done', failure?.message || 'Please try again.');
+    } finally {
+      setActing(false);
+    }
+  };
+
+  const handleMapMessage = event => {
+    try {
+      const message = JSON.parse(event.nativeEvent.data);
+      if (message?.type === 'ready') setMapReady(true);
+    } catch (_) {}
+  };
+
   // ---------------------------------------------------------------- render
 
   if (loading) {
@@ -369,11 +524,18 @@ const GroupArrivalScreen = ({ navigation, route }) => {
     isComplete,
     members,
     canReset,
-    groupArrivalStatus,
+    canResetDemo,
     arrivalNotifiedAt,
+    status: taskStatus,
   } = status;
 
-  const isCancelled = groupArrivalStatus === 'Cancelled';
+  const demoMembers = status.demoTrip?.members || [];
+  const demoArrivedCount = demoMembers.filter(member => member.hasArrived).length;
+  const demoComplete = status.demoTrip?.allArrived === true;
+  const showDemoProgress = Boolean(status.demoTrip);
+  const displayArrivedCount = showDemoProgress ? demoArrivedCount : arrivedCount;
+  const displayRemainingCount = Math.max(0, requiredCount - displayArrivedCount);
+  const displayAllArrived = showDemoProgress ? demoComplete : isComplete;
 
   // The viewer's own row in the member list, so the check-in card can flip to
   // a green "you're in" state without a second request.
@@ -381,6 +543,9 @@ const GroupArrivalScreen = ({ navigation, route }) => {
     member => Number(member.userId) === Number(status.viewerUserId),
   );
   const viewerArrived = viewerRecord?.hasArrived === true;
+  const progressPercent = requiredCount > 0
+    ? Math.round((displayArrivedCount / requiredCount) * 100)
+    : 0;
 
   // Only a required member has anything to check in to.
   const showCheckIn = status.isViewerRequired === true;
@@ -418,18 +583,19 @@ const GroupArrivalScreen = ({ navigation, route }) => {
         }
       >
         {/* --------------------------------------------------- the answer */}
-        {isComplete ? (
+        {displayAllArrived ? (
           <View style={[styles.banner, { backgroundColor: greenBg, borderColor: green }]}>
             <Icon name="checkmark-circle" size={26} color={green} />
             <View style={styles.bannerCopy}>
               <Text style={[styles.bannerTitle, { color: green }]}>
-                All Members Have Arrived!
+                {showDemoProgress ? 'ALL MEMBERS HAVE ARRIVED — DEMO MODE' : 'ALL MEMBERS HAVE ARRIVED'}
               </Text>
               <Text style={[styles.bannerText, { color: green }]}>
-                {groupArrivalMessage(status)}
-                {'\n'}You can come now.
+                {showDemoProgress
+                  ? `Everyone reached ${destinationName || 'the destination'} in their own demo trip. You can come now! Real GPS arrival records are unchanged.`
+                  : `${groupArrivalMessage(status)}\nYou can come now.`}
               </Text>
-              {arrivalNotifiedAt ? (
+              {!showDemoProgress && arrivalNotifiedAt ? (
                 <Text style={[styles.bannerMeta, { color: green }]}>
                   Notified {lastSeenLabel(arrivalNotifiedAt)}
                 </Text>
@@ -458,7 +624,7 @@ const GroupArrivalScreen = ({ navigation, route }) => {
               <Text style={[styles.bannerText, { color: isCancelled ? muted : amber }]}>
                 {isCancelled
                   ? 'Location updates are no longer being accepted for this task.'
-                  : `${remainingCount} member${remainingCount === 1 ? '' : 's'} still to arrive.`}
+                  : `${displayRemainingCount} member${displayRemainingCount === 1 ? '' : 's'} still to arrive.`}
               </Text>
             </View>
           </View>
@@ -500,12 +666,12 @@ const GroupArrivalScreen = ({ navigation, route }) => {
 
           <View style={[styles.countRow, { borderTopColor: border }]}>
             <View style={styles.countItem}>
-              <Text style={[styles.countValue, { color: green }]}>{arrivedCount}</Text>
+              <Text style={[styles.countValue, { color: green }]}>{displayArrivedCount}</Text>
               <Text style={[styles.countLabel, { color: muted }]}>ARRIVED</Text>
             </View>
 
             <View style={styles.countItem}>
-              <Text style={[styles.countValue, { color: amber }]}>{remainingCount}</Text>
+              <Text style={[styles.countValue, { color: amber }]}>{displayRemainingCount}</Text>
               <Text style={[styles.countLabel, { color: muted }]}>REMAINING</Text>
             </View>
 
@@ -514,7 +680,39 @@ const GroupArrivalScreen = ({ navigation, route }) => {
               <Text style={[styles.countLabel, { color: muted }]}>REQUIRED</Text>
             </View>
           </View>
+          <Text style={[styles.progressCaption, { color: muted }]}>
+            {displayArrivedCount} of {requiredCount} required members arrived{showDemoProgress ? ' in demo mode' : ''}
+          </Text>
+          <View style={[styles.progressTrack, { backgroundColor: border }]}>
+            <View style={[styles.progressFill, { width: `${progressPercent}%`, backgroundColor: green }]} />
+          </View>
         </View>
+
+        <View style={[styles.mapCard, { backgroundColor: surface, borderColor: border }]}>
+          <View style={styles.mapHeader}>
+            <Text style={[styles.sectionTitle, { color: text }]}>Destination map</Text>
+            {status.demoTrip ? <Text style={[styles.demoBadge, { color: '#6D28D9' }]}>DEMO MODE</Text> : null}
+          </View>
+          <WebView
+            ref={mapRef}
+            source={mapSource}
+            onMessage={handleMapMessage}
+            javaScriptEnabled
+            originWhitelist={['*']}
+            style={styles.map}
+          />
+          <Text style={[styles.memberMeta, { color: muted }]}>
+            The circle uses the saved {geofenceRadiusMeters} m radius. {status.demoTrip ? 'DEMO MODE pins are simulated.' : 'Real member pins are visible only to the task owner.'}
+          </Text>
+        </View>
+
+        {canReset && !status.demoTrip ? (
+          <View style={[styles.demoProgress, { marginTop: 0 }]}>
+            <Text style={styles.demoProgressText}>
+              DEMO MODE: Each required member starts their own Demo Trip from their account. Their simulated arrivals appear here one by one.
+            </Text>
+          </View>
+        ) : null}
 
         {/* ------------------------------------------------------ GPS note */}
         {gpsProblem ? (
@@ -550,6 +748,35 @@ const GroupArrivalScreen = ({ navigation, route }) => {
                 {viewerArrived ? "You're checked in" : 'Have you reached?'}
               </Text>
             </View>
+
+            <TouchableOpacity
+              onPress={tracking ? stopTracking : startSharing}
+              disabled={isCancelled || taskStatus === 'Done'}
+              style={[styles.shareButton, { backgroundColor: tracking ? '#B91C1C' : primary }]}
+              accessibilityLabel={tracking ? 'Stop location sharing' : 'Start location sharing'}
+            >
+              <Icon name={tracking ? 'pause-circle-outline' : 'navigate-outline'} size={18} color="#FFFFFF" />
+              <Text style={styles.checkInBtnText}>{tracking ? 'STOP LOCATION SHARING' : 'START LOCATION SHARING'}</Text>
+            </TouchableOpacity>
+            <Text style={[styles.checkInHint, { color: muted }]}>
+              Sharing runs while this screen is open. Background updates depend on the phone’s OS permissions and background settings.
+            </Text>
+
+            <TouchableOpacity
+              onPress={handleDemoTrip}
+              disabled={demoBusy || isCancelled || taskStatus === 'Done' || (viewerDemoRecord?.hasArrived && !viewerDemoRecord?.isRunning)}
+              style={[styles.demoButton, { opacity: demoBusy ? 0.6 : 1 }]}
+              accessibilityLabel={viewerDemoRecord?.isRunning ? 'Stop my demo trip' : 'Start my demo trip'}
+            >
+              {demoBusy ? <ActivityIndicator color="#4C1D95" /> : <Icon name="git-branch-outline" size={18} color="#4C1D95" />}
+              <Text style={styles.demoButtonText}>
+                {viewerDemoRecord?.isRunning
+                  ? 'STOP MY DEMO TRIP'
+                  : viewerDemoRecord?.hasArrived
+                    ? 'ARRIVED IN DEMO — WAITING FOR OTHERS'
+                    : 'DEMO TRIP — SIMULATE MY ARRIVAL'}
+              </Text>
+            </TouchableOpacity>
 
             {viewerArrived ? (
               <Text style={[styles.checkInText, { color: muted }]}>
@@ -606,21 +833,28 @@ const GroupArrivalScreen = ({ navigation, route }) => {
                   </Text>
                 </TouchableOpacity>
 
-                <Text style={[styles.checkInHint, { color: muted }]}>
-                  Automatic tracking also runs while this screen is open. The
-                  button is for when GPS lagged behind you.
-                </Text>
+                <Text style={[styles.checkInHint, { color: muted }]}>Use the arrival check if GPS needs a fresh fix.</Text>
               </>
             )}
           </View>
         ) : null}
 
         {/* --------------------------------------------------- member list */}
-        <Text style={[styles.sectionTitle, { color: text }]}>Required members</Text>
+        <Text style={[styles.sectionTitle, { color: text }]}>
+          {status.demoTrip ? 'DEMO MODE — Simulated members' : 'Required members'}
+        </Text>
+        {status.demoTrip ? (
+          <View style={styles.demoProgress}>
+            <Text style={styles.demoProgressText}>
+              Demo arrival progress: {demoArrivedCount}/{demoMembers.length}
+              {status.demoTrip.allArrived ? ' — ALL DEMO MEMBERS ARRIVED' : ` — ${demoMembers.filter(member => member.isRunning).length} member demo trip(s) running`}
+            </Text>
+          </View>
+        ) : null}
 
-        {(members || []).map(member => (
+        {displayedMembers.map(member => (
           <View
-            key={String(member.id)}
+            key={String(member.id ?? member.userId)}
             style={[styles.memberRow, { backgroundColor: surface, borderColor: border }]}
           >
             <View
@@ -647,20 +881,21 @@ const GroupArrivalScreen = ({ navigation, route }) => {
                   : distanceLabel(member)}
               </Text>
 
-              {!member.hasArrived ? (
-                <Text style={[styles.memberMeta, { color: muted }]}>
-                  Last seen {lastSeenLabel(member.lastSeenAt)}
-                </Text>
+              {member.hasArrived ? (
+                <Text style={[styles.memberMeta, { color: muted }]}>{distanceLabel(member)}</Text>
               ) : null}
+              <Text style={[styles.memberMeta, { color: muted }]}>
+                Last update {lastSeenLabel(member.lastSeenAt)}
+              </Text>
             </View>
 
             <Text
               style={[
                 styles.memberState,
-                { color: member.hasArrived ? green : amber },
+                { color: member.hasArrived ? green : member.arrivalStatus === 'LEFT LOCATION' ? '#EA580C' : amber },
               ]}
             >
-              {member.hasArrived ? 'ARRIVED' : 'NOT YET'}
+              {member.arrivalStatus || (member.hasArrived ? 'ARRIVED' : member.lastSeenAt ? 'ON THE WAY' : 'WAITING')}
             </Text>
           </View>
         ))}
@@ -693,10 +928,29 @@ const GroupArrivalScreen = ({ navigation, route }) => {
           </View>
         ) : null}
 
+        {canResetDemo && status.demoTrip ? (
+          <TouchableOpacity
+            onPress={handleResetDemoTrip}
+            disabled={demoBusy}
+            style={[styles.actionBtn, { borderColor: '#7C3AED', opacity: demoBusy ? 0.5 : 1, marginTop: 8 }]}
+          >
+            <Icon name="refresh-outline" size={16} color="#6D28D9" />
+            <Text style={[styles.actionText, { color: '#6D28D9' }]}>RESET DEMO CYCLE</Text>
+          </TouchableOpacity>
+        ) : null}
+
+        {canReset && isComplete && taskStatus !== 'Done' ? (
+          <TouchableOpacity onPress={handleMarkDone} disabled={acting} style={styles.doneButton}>
+            {acting ? <ActivityIndicator color="#FFFFFF" /> : <Icon name="checkmark-circle-outline" size={20} color="#FFFFFF" />}
+            <Text style={styles.checkInBtnText}>MARK TASK DONE</Text>
+          </TouchableOpacity>
+        ) : null}
+
         <Text style={[styles.footnote, { color: muted }]}>
           {status.isViewerRequired
-            ? 'Your location is being shared with this task while it is active. '
-              + 'It stops automatically when the task is completed or tracking is stopped.'
+            ? tracking
+              ? 'Your location is being shared while this screen is open. It stops when you leave this screen or stop sharing.'
+              : 'Location sharing is off. Start sharing to send your GPS position for this task.'
             : 'Arrival is decided by the server from each member’s reported position.'}
         </Text>
       </ScrollView>
@@ -738,6 +992,16 @@ const distanceLabel = member => {
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
+  mapCard: { borderRadius: 14, borderWidth: 1, padding: 12, marginBottom: 14, overflow: 'hidden' },
+  mapHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 },
+  map: { height: 250, borderRadius: 10, overflow: 'hidden' },
+  demoBadge: { fontSize: 11, fontWeight: '900', letterSpacing: 1 },
+  demoButton: { minHeight: 48, borderRadius: 12, backgroundColor: '#DDD6FE', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 9, marginBottom: 14 },
+  demoButtonText: { color: '#4C1D95', fontSize: 13, fontWeight: '900', letterSpacing: 0.5 },
+  demoProgress: { padding: 11, borderWidth: 1, borderColor: '#A78BFA', borderRadius: 10, marginBottom: 10, backgroundColor: '#F5F3FF' },
+  demoProgressText: { color: '#5B21B6', fontSize: 13, fontWeight: '800', textAlign: 'center' },
+  shareButton: { minHeight: 46, borderRadius: 11, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingHorizontal: 12 },
+  doneButton: { minHeight: 50, borderRadius: 12, backgroundColor: '#0E9F6E', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, marginTop: 14 },
 
   checkInCard: {
     borderRadius: 14,
@@ -804,6 +1068,9 @@ const styles = StyleSheet.create({
   countItem: { flex: 1, alignItems: 'center' },
   countValue: { fontSize: 22, fontWeight: '800' },
   countLabel: { fontSize: 9.5, fontWeight: '800', letterSpacing: 0.6, marginTop: 3 },
+  progressCaption: { fontSize: 11, fontWeight: '600', marginTop: 12, marginBottom: 6 },
+  progressTrack: { height: 8, borderRadius: 5, overflow: 'hidden' },
+  progressFill: { height: '100%', borderRadius: 5 },
 
   warnCard: {
     flexDirection: 'row',

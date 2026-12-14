@@ -252,6 +252,8 @@ const TaskGroupOverviewScreen = ({ navigation, route }) => {
   const isTimeBased =
     (task?.isTimeBased === true || String(task?.isTimeBased) === 'true') && hasDueTime;
   const groupName = task?.groupName || routeGroupName || 'Group';
+  const isGroupArrival =
+    task?.isGroupArrival === true || String(task?.isGroupArrival ?? task?.IsGroupArrival) === 'true';
 
   const statusText = String(task?.status || 'Pending');
   const isDone =
@@ -554,6 +556,27 @@ const TaskGroupOverviewScreen = ({ navigation, route }) => {
 
         {/* ---------- Actions ---------- */}
         {!isDone ? (
+          isGroupArrival ? (
+            <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+              <SectionTitle icon="people-outline" title="Group Arrival" colors={colors} />
+              <Text style={{ color: colors.text, marginBottom: 6, fontWeight: '700' }}>
+                {task?.destinationName || task?.DestinationName || task?.destinationAddress || 'Selected destination'}
+              </Text>
+              <Text style={{ color: colors.muted, marginBottom: 12 }}>
+                Arrival radius: {Number(task?.geofenceRadiusMeters ?? task?.GeofenceRadiusMeters) || radiusMeters} m
+                {'  ·  '}{Number(task?.arrivedMemberCount || 0)}/{Number(task?.requiredMemberCount || 0)} members arrived
+              </Text>
+              <TouchableOpacity
+                testID="group-task-view-arrivals"
+                style={[styles.actionDone, { backgroundColor: colors.primary }]}
+                onPress={() => navigation.navigate('GroupArrivalScreen', { taskId: Number(task.id), title: task.title })}
+                activeOpacity={0.85}
+              >
+                <Icon name="navigate-circle-outline" size={19} color="#FFFFFF" />
+                <Text style={styles.actionDoneText}>VIEW ARRIVALS</Text>
+              </TouchableOpacity>
+            </View>
+          ) : (
           <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
             <SectionTitle icon="flash-outline" title="Actions" colors={colors} />
             <View style={styles.actionRow}>
@@ -637,6 +660,7 @@ const TaskGroupOverviewScreen = ({ navigation, route }) => {
               </Text>
             ) : null}
           </View>
+          )
         ) : (
           <View style={[styles.doneBanner, { backgroundColor: colors.successSoft }]}>
             <Icon name="checkmark-circle" size={20} color={colors.success} />

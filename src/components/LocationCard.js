@@ -25,7 +25,7 @@ import {
  * value:    { latitude, longitude, geofenceRadiusMeters, geofenceEnabled }
  * onChange: (patch) => void
  */
-const LocationCard = ({ value = {}, onChange, navigation }) => {
+const LocationCard = ({ value = {}, onChange, navigation, arrivalMode = false }) => {
   const { theme, isDark } = useTheme();
   const { position, permission, capturing, capture, error } = useCurrentLocation();
 
@@ -105,7 +105,7 @@ const LocationCard = ({ value = {}, onChange, navigation }) => {
       <View style={styles.header}>
         <Icon name="location-outline" size={20} color={accent} />
 
-        <Text style={[styles.title, { color: textColor }]}>Reminder Place</Text>
+        <Text style={[styles.title, { color: textColor }]}>{arrivalMode ? 'Arrival Destination' : 'Reminder Place'}</Text>
 
         {hasPlace ? (
           <View style={[styles.badge, { backgroundColor: `${accent}22` }]}>
@@ -119,9 +119,13 @@ const LocationCard = ({ value = {}, onChange, navigation }) => {
       <Text style={[styles.subtitle, { color: subColor }]}>
         {hasPlace
           ? enabled
-            ? `You'll be reminded when you come back within ${radius} m of this place.`
+            ? arrivalMode
+              ? `Required members arrive when their verified GPS fix is inside ${radius} m of this destination.`
+              : `You'll be reminded when you come back within ${radius} m of this place.`
             : 'Place saved, but the reminder is switched off.'
-          : 'Drop a pin on the map, or use your current location.'}
+          : arrivalMode
+            ? 'Set the task destination on the map or use your current location.'
+            : 'Drop a pin on the map, or use your current location.'}
       </Text>
 
       {hasPlace ? (

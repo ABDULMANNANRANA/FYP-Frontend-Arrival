@@ -6,6 +6,7 @@ import {
   getReliablePosition,
   haversineMeters,
   PERMISSION_GRANTED,
+  PERMISSION_DENIED,
   requestLocationPermission,
   watchPosition,
   clearPositionWatch,
@@ -52,6 +53,11 @@ export const cancelArrival = taskId =>
   apiClient(`${base}/${encodeURIComponent(taskId)}/cancel-arrival`, { method: 'POST' });
 
 export const getActiveArrivals = () => apiClient(`${base}/active`);
+export const startDemoTrip = taskId => apiClient(`${base}/${encodeURIComponent(taskId)}/demo-trip/start`, { method: 'POST' });
+export const advanceDemoTrip = taskId => apiClient(`${base}/${encodeURIComponent(taskId)}/demo-trip/advance`, { method: 'POST' });
+export const stopDemoTrip = taskId => apiClient(`${base}/${encodeURIComponent(taskId)}/demo-trip/stop`, { method: 'POST' });
+export const resetDemoTrip = taskId => apiClient(`${base}/${encodeURIComponent(taskId)}/demo-trip/reset`, { method: 'POST' });
+export const markArrivalTaskDone = taskId => apiClient(`/Task/${encodeURIComponent(taskId)}/done`, { method: 'POST' });
 
 // ---------------------------------------------------------------- constants
 

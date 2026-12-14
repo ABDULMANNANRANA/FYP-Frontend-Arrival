@@ -37,7 +37,8 @@ export const buildRecipientSections = data => {
   ];
 };
 export const createTaskPayload = ({ mode, locationSchedule, title, description, date,
-  recipient, geofence, mentionedUserIds = [] }) => {
+  recipient, geofence, mentionedUserIds = [], isGroupArrival = false,
+  requiredMemberIds = [], destinationName = '', destinationAddress = '' }) => {
   if (!recipient || !['self', 'contact', 'group'].includes(recipient.type)) {
     throw new Error('Please choose an available task recipient.');
   }
@@ -61,5 +62,9 @@ export const createTaskPayload = ({ mode, locationSchedule, title, description, 
     latitude: coordinates?.latitude ?? null, longitude: coordinates?.longitude ?? null,
     geofenceEnabled: mode === 'location' && geofence?.geofenceEnabled !== false,
     geofenceRadiusMeters: taskRadiusMeters(geofence),
+    isGroupArrival: Boolean(isGroupArrival),
+    requiredMemberIds: isGroupArrival ? [...new Set(requiredMemberIds.map(positiveId).filter(Boolean))] : [],
+    destinationName: isGroupArrival ? String(destinationName || title).trim() : null,
+    destinationAddress: isGroupArrival ? String(destinationAddress || '').trim() : null,
   };
 };

@@ -124,6 +124,12 @@ const handleNotification = notification => {
     }
     return;
   }
+  if (data.kind === 'group-arrival') {
+    if (running && notification?.userInteraction && String(data.userId) === String(userId)) {
+      navigate('GroupArrivalScreen', { taskId: Number(data.taskId) });
+    }
+    return;
+  }
   if (
     !running ||
     !enabled ||
@@ -197,6 +203,19 @@ const ensureConfigured = () => {
     PushNotification.requestPermissions().catch(() => {});
   }
   configured = true;
+};
+
+export const showGroupArrivalNotification = ({ id, taskId, userId, title, message }) => {
+  ensureConfigured();
+  PushNotification.localNotification({
+    id: String(id),
+    channelId: CHANNEL_ID,
+    title: title || 'All group members arrived',
+    message: message || 'Everyone has arrived at the destination. You can come now.',
+    playSound: true,
+    soundName: 'default',
+    userInfo: { kind: 'group-arrival', taskId: Number(taskId), userId: String(userId) },
+  });
 };
 const cancelScheduled = () => {
   scheduledIds.forEach(id =>
