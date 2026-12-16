@@ -59,7 +59,14 @@ export const apiClient = async (endpoint, options = {}) => {
     return data;
 
   } catch (error) {
-    console.error('API Client Error:', error);
+    const isAbortError =
+      error?.name === 'AbortError' ||
+      /^abort(ed|error)?$/i.test(String(error?.message || '').trim());
+
+    // Focus-scoped requests intentionally abort when a screen unmounts or a
+    // newer request replaces them. Treat that as cancellation, not an API
+    // failure in the React Native error console.
+    if (!isAbortError) console.error('API Client Error:', error);
     throw error;
   }
 };

@@ -20,6 +20,7 @@ import AddMember from '../screens/Managment/AddMember';
 import CreateGroup from '../screens/Managment/CreateGroup';
 import TaskGroupOverviewScreen from '../screens/Tasks/TaskGroupOverviewScreen';
 import GroupArrivalScreen from '../screens/Tasks/GroupArrivalScreen';
+import GroupArrivalAlarmScreen from '../screens/Tasks/GroupArrivalAlarmScreen';
 import GroupMembersScreen from '../screens/Managment/GroupMember';
 
 import ForwardTaskTo from '../screens/Managment/ForwardTaskTo';
@@ -30,6 +31,8 @@ import ContactProfileScreen from '../screens/User/ContactProfileScreen';
 import HistoryScreen from '../screens/Tasks/HistoryScreen';
 
 import ReminderAlarmScreen from '../screens/Tasks/ReminderAlarmScreen';
+import LocationReminderAlarmScreen from '../screens/Tasks/LocationReminderAlarmScreen';
+import LocationDemoTripScreen from '../screens/Tasks/LocationDemoTripScreen';
 
 import NotificationScreen from '../screens/User/NotificationScreen';
 
@@ -144,6 +147,11 @@ const MainStack = () => {
         name="GroupArrivalScreen"
         component={GroupArrivalScreen}
       />
+      <Stack.Screen
+        name="GroupArrivalAlarmScreen"
+        component={GroupArrivalAlarmScreen}
+        options={{ presentation: 'modal', animation: 'slide_from_bottom' }}
+      />
 
       <Stack.Screen
         name="ClashTaskScreen"
@@ -187,6 +195,16 @@ const MainStack = () => {
       <Stack.Screen
         name="ReminderAlarmScreen"
         component={ReminderAlarmScreen}
+      />
+      <Stack.Screen
+        name="LocationReminderAlarmScreen"
+        component={LocationReminderAlarmScreen}
+        options={{ presentation: 'modal', animation: 'slide_from_bottom' }}
+      />
+      <Stack.Screen
+        name="LocationDemoTripScreen"
+        component={LocationDemoTripScreen}
+        options={{ presentation: 'modal', animation: 'slide_from_bottom' }}
       />
 
       {/* =========================

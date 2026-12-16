@@ -260,11 +260,18 @@ const GroupArrivalScreen = ({ navigation, route }) => {
     if (!status?.isTaskCreator || !demo?.allArrived || !demo?.arrivalNotified || !demo?.completedAt) return;
     if (demoAlertedCycle.current === demo.completedAt) return;
     demoAlertedCycle.current = demo.completedAt;
-    Alert.alert(
-      'DEMO MODE — Everyone has arrived',
-      `All required members reached ${status.destinationName || 'the destination'} in the demo. You can come now! Real GPS arrival records were not changed.`,
-    );
-  }, [status?.demoTrip, status?.destinationName, status?.isTaskCreator]);
+    const arrivedNames = (demo.members || [])
+      .filter(member => member.hasArrived)
+      .map(member => member.name)
+      .filter(Boolean)
+      .join(', ');
+    navigation.navigate('GroupArrivalAlarmScreen', {
+      taskId: Number(status.taskId),
+      taskTitle: status.title,
+      isDemo: true,
+      message: `DEMO: ${arrivedNames || 'All required members'} have arrived at ${status.destinationName || 'the destination'}. All required members are here — you can now mark the task Done.`,
+    });
+  }, [navigation, status]);
 
   // ---------------------------------------------------------------- actions
 
@@ -451,7 +458,12 @@ const GroupArrivalScreen = ({ navigation, route }) => {
       if (!result?.success) throw new Error(result?.message || 'Task could not be marked Done.');
       stopTracking();
       await load();
-      Alert.alert('Task completed', 'All required members arrived and the task is now Done.');
+      Alert.alert(
+        'Task completed',
+        result.completedUsingDemo
+          ? 'All required members arrived in the demo trip. The task is now Done; real GPS arrival records were not changed.'
+          : 'All required members arrived, and the task is now Done.',
+      );
     } catch (failure) {
       Alert.alert('Could not mark Done', failure?.message || 'Please try again.');
     } finally {
@@ -532,10 +544,11 @@ const GroupArrivalScreen = ({ navigation, route }) => {
   const demoMembers = status.demoTrip?.members || [];
   const demoArrivedCount = demoMembers.filter(member => member.hasArrived).length;
   const demoComplete = status.demoTrip?.allArrived === true;
+  const completedInDemo = !isComplete && demoComplete;
   const showDemoProgress = Boolean(status.demoTrip);
   const displayArrivedCount = showDemoProgress ? demoArrivedCount : arrivedCount;
   const displayRemainingCount = Math.max(0, requiredCount - displayArrivedCount);
-  const displayAllArrived = showDemoProgress ? demoComplete : isComplete;
+  const displayAllArrived = isComplete || demoComplete;
 
   // The viewer's own row in the member list, so the check-in card can flip to
   // a green "you're in" state without a second request.
@@ -588,14 +601,14 @@ const GroupArrivalScreen = ({ navigation, route }) => {
             <Icon name="checkmark-circle" size={26} color={green} />
             <View style={styles.bannerCopy}>
               <Text style={[styles.bannerTitle, { color: green }]}>
-                {showDemoProgress ? 'ALL MEMBERS HAVE ARRIVED — DEMO MODE' : 'ALL MEMBERS HAVE ARRIVED'}
+                {completedInDemo ? 'ALL MEMBERS HAVE ARRIVED — DEMO MODE' : 'ALL MEMBERS HAVE ARRIVED'}
               </Text>
               <Text style={[styles.bannerText, { color: green }]}>
-                {showDemoProgress
+                {completedInDemo
                   ? `Everyone reached ${destinationName || 'the destination'} in their own demo trip. You can come now! Real GPS arrival records are unchanged.`
                   : `${groupArrivalMessage(status)}\nYou can come now.`}
               </Text>
-              {!showDemoProgress && arrivalNotifiedAt ? (
+              {!completedInDemo && arrivalNotifiedAt ? (
                 <Text style={[styles.bannerMeta, { color: green }]}>
                   Notified {lastSeenLabel(arrivalNotifiedAt)}
                 </Text>
@@ -939,11 +952,26 @@ const GroupArrivalScreen = ({ navigation, route }) => {
           </TouchableOpacity>
         ) : null}
 
-        {canReset && isComplete && taskStatus !== 'Done' ? (
-          <TouchableOpacity onPress={handleMarkDone} disabled={acting} style={styles.doneButton}>
-            {acting ? <ActivityIndicator color="#FFFFFF" /> : <Icon name="checkmark-circle-outline" size={20} color="#FFFFFF" />}
-            <Text style={styles.checkInBtnText}>MARK TASK DONE</Text>
-          </TouchableOpacity>
+        {canReset && taskStatus !== 'Done' ? (
+          <>
+            <TouchableOpacity
+              onPress={handleMarkDone}
+              disabled={acting || !displayAllArrived}
+              style={[styles.doneButton, (acting || !displayAllArrived) && { opacity: 0.55 }]}
+            >
+              {acting ? <ActivityIndicator color="#FFFFFF" /> : <Icon name="checkmark-circle-outline" size={20} color="#FFFFFF" />}
+              <Text style={styles.checkInBtnText}>COMPLETE TASK</Text>
+            </TouchableOpacity>
+            {completedInDemo ? (
+              <Text style={[styles.footnote, { color: muted, marginTop: 8 }]}>
+                All required members arrived in the demo trip. Completing the task will mark it Done; real GPS arrival records remain unchanged.
+              </Text>
+            ) : !displayAllArrived ? (
+              <Text style={[styles.footnote, { color: muted, marginTop: 8 }]}>
+                Complete the task after every required member arrives. The button is disabled while members are still on the way.
+              </Text>
+            ) : null}
+          </>
         ) : null}
 
         <Text style={[styles.footnote, { color: muted }]}>

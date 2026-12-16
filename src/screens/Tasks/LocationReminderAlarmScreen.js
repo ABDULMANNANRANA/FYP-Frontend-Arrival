@@ -109,10 +109,10 @@ const SNOOZE_OPTIONS = [5, 10, 15, 30, 60];
 //   alsoNear        other arrived tasks [ { id, title, distanceMeters } ]
 // ---------------------------------------------------------------------
 const LocationReminderAlarmScreen = ({ navigation, route }) => {
-  const { theme, isDark } = useTheme();
+  const { isDark } = useTheme();
   const { position } = useCurrentLocation();
 
-  const { task: taskParam, distanceMeters, alsoNear, reAlert } = route?.params || {};
+  const { task: taskParam, distanceMeters, alsoNear, reAlert, demoTrip = false, demoCanMarkDone = true, demoArrivalTitle } = route?.params || {};
 
   const [detail, setDetail] = useState(null);
   const [busyAction, setBusyAction] = useState(''); // 'done' | 'snooze' | 'reenter' | ''
@@ -128,6 +128,8 @@ const LocationReminderAlarmScreen = ({ navigation, route }) => {
   );
 
   const taskTitle = task?.title || 'Task';
+  const taskIsDone = Boolean(task?.isCompleted) ||
+    ['done', 'completed'].includes(String(task?.status || '').toLowerCase());
   const isTimeBased = !!(task?.isTimeBased && task?.dueTime);
   const dueTime = formatTime12(task?.dueTime);
   const dueDate = formatDate(task?.dueDate);
@@ -156,7 +158,9 @@ const LocationReminderAlarmScreen = ({ navigation, route }) => {
   // the value captured at arrival.
   const liveDistance =
     place && position ? distanceToTask(position, task) : null;
-  const shownDistance = Number.isFinite(liveDistance)
+  const shownDistance = demoTrip
+    ? Number(distanceMeters ?? 0)
+    : Number.isFinite(liveDistance)
     ? liveDistance
     : Number.isFinite(Number(distanceMeters))
     ? Number(distanceMeters)
@@ -170,7 +174,9 @@ const LocationReminderAlarmScreen = ({ navigation, route }) => {
   // offline, so the alarm still works without a server.
   // -------------------------------------------------------------------
   useEffect(() => {
-    if (!taskParam?.id) return undefined;
+    // Demo trip payloads already contain the full task. Group-arrival tasks
+    // are not eligible for the personal LocationReminder lookup endpoint.
+    if (!taskParam?.id || demoTrip) return undefined;
     let active = true;
 
     (async () => {
@@ -187,7 +193,7 @@ const LocationReminderAlarmScreen = ({ navigation, route }) => {
     return () => {
       active = false;
     };
-  }, [taskParam?.id]);
+  }, [taskParam?.id, demoTrip]);
 
   // -------------------------------------------------------------------
   // MAP — the OpenStreetMap view of the saved place.
@@ -202,27 +208,27 @@ const LocationReminderAlarmScreen = ({ navigation, route }) => {
       latitude: place.latitude,
       longitude: place.longitude,
       radius: radiusMeters,
-      userLatitude: null,
-      userLongitude: null,
+      userLatitude: demoTrip ? place.latitude : null,
+      userLongitude: demoTrip ? place.longitude : null,
       readOnly: true,
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [place?.latitude, place?.longitude, radiusMeters]);
+  }, [place?.latitude, place?.longitude, radiusMeters, demoTrip]);
 
   useEffect(() => {
-    if (!mapReady || !position) return;
+    if (demoTrip || !mapReady || !position) return;
     webViewRef.current?.injectJavaScript(
       `window.setUser && window.setUser(${position.latitude}, ${position.longitude}); true;`,
     );
-  }, [mapReady, position?.latitude, position?.longitude]);
+  }, [demoTrip, mapReady, position]);
 
   const fitBoth = useCallback(() => {
     webViewRef.current?.injectJavaScript(
-      position
+      position && !demoTrip
         ? `window.setUser && window.setUser(${position.latitude}, ${position.longitude}); window.fitBoth && window.fitBoth(); true;`
         : 'window.fitBoth && window.fitBoth(); true;',
     );
-  }, [position]);
+  }, [demoTrip, position]);
 
   const openInMaps = useCallback(() => {
     if (!place) return;
@@ -346,10 +352,12 @@ const LocationReminderAlarmScreen = ({ navigation, route }) => {
             />
           </View>
           <Text style={styles.heroHeadline}>
-            {reAlert ? 'PLACE REMINDER' : "YOU'VE ARRIVED"}
+            {demoTrip ? demoArrivalTitle || 'DEMO TRIP ARRIVAL' : reAlert ? 'PLACE REMINDER' : 'YOU HAVE ARRIVED'}
           </Text>
           <Text style={styles.heroSub}>
-            {reAlert
+            {demoTrip
+              ? `The simulated trip entered the ${formatDistance(radiusMeters)} reminder radius for "${taskTitle}".`
+              : reAlert
               ? `Your place reminder for "${taskTitle}" is due`
               : shownDistance !== null
               ? `You're ${formatDistance(shownDistance)} from "${taskTitle}"`
@@ -411,7 +419,9 @@ const LocationReminderAlarmScreen = ({ navigation, route }) => {
             <View style={styles.placeDistanceRow}>
               <Icon name="walk-outline" size={14} color={colors.primary} />
               <Text style={[styles.placeDistanceText, { color: colors.muted }]}>
-                {shownDistance !== null
+                  {demoTrip
+                    ? `Demo trip simulated inside this place's radius`
+                    : shownDistance !== null
                   ? `You are ${formatDistance(shownDistance)} from this place`
                   : 'Waiting for your location…'}
               </Text>
@@ -518,24 +528,34 @@ const LocationReminderAlarmScreen = ({ navigation, route }) => {
         </View>
 
         {/* ---------- Mark as done ---------- */}
-        <TouchableOpacity
-          style={[styles.doneBtn, { backgroundColor: colors.success }, busy && styles.disabled]}
-          onPress={handleMarkDone}
-          disabled={busy}
-          activeOpacity={0.85}
-        >
-          {busyAction === 'done' ? (
-            <ActivityIndicator size="small" color="#FFFFFF" />
-          ) : (
-            <>
-              <Icon name="checkmark-circle-outline" size={20} color="#FFFFFF" />
-              <Text style={styles.doneBtnText}>MARK AS DONE</Text>
-            </>
-          )}
-        </TouchableOpacity>
+        {taskIsDone ? (
+          <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            <Text style={[styles.metaText, { color: colors.success }]}>Task completed.</Text>
+          </View>
+        ) : demoTrip && !demoCanMarkDone ? (
+          <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            <Text style={[styles.metaText, { color: colors.muted }]}>Demo arrival shown. Pick or receive this task to complete it.</Text>
+          </View>
+        ) : !demoTrip || demoCanMarkDone ? (
+          <TouchableOpacity
+            style={[styles.doneBtn, { backgroundColor: colors.success }, busy && styles.disabled]}
+            onPress={handleMarkDone}
+            disabled={busy}
+            activeOpacity={0.85}
+          >
+            {busyAction === 'done' ? (
+              <ActivityIndicator size="small" color="#FFFFFF" />
+            ) : (
+              <>
+                <Icon name="checkmark-circle-outline" size={20} color="#FFFFFF" />
+                <Text style={styles.doneBtnText}>MARK AS DONE</Text>
+              </>
+            )}
+          </TouchableOpacity>
+        ) : null}
 
         {/* ---------- Snooze the place reminder ---------- */}
-        <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+        {!demoTrip ? <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
           <View style={styles.snoozeHeader}>
             <View style={[styles.snoozeIcon, { backgroundColor: colors.primarySoft }]}>
               <Icon name="alarm-outline" size={16} color={colors.primary} />
@@ -628,7 +648,7 @@ const LocationReminderAlarmScreen = ({ navigation, route }) => {
             Snoozing only delays the place reminder — the task keeps its
             original {isTimeBased ? 'date and time' : 'date'}.
           </Text>
-        </View>
+        </View> : null}
 
         {/* ---------- Dismiss ---------- */}
         <TouchableOpacity

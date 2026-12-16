@@ -2,7 +2,7 @@ import { AppState, PermissionsAndroid, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import PushNotification from 'react-native-push-notification';
 import { apiClient } from './apiClient';
-import { navigate } from '../navigation/navigationRef';
+import { isCurrentRoute, navigate } from '../navigation/navigationRef';
 import { parseTaskDate } from './taskDates';
 import {
   advanceWakeAt,
@@ -126,7 +126,16 @@ const handleNotification = notification => {
   }
   if (data.kind === 'group-arrival') {
     if (running && notification?.userInteraction && String(data.userId) === String(userId)) {
-      navigate('GroupArrivalScreen', { taskId: Number(data.taskId) });
+      const alert = {
+        taskId: Number(data.taskId),
+        notificationId: data.notificationId,
+        taskTitle: data.taskTitle,
+        message: data.message,
+        isDemo: data.isDemo === true || data.isDemo === 'true',
+      };
+      if (!isCurrentRoute('GroupArrivalAlarmScreen', routeParams => String(routeParams?.taskId) === String(alert.taskId))) {
+        navigate('GroupArrivalAlarmScreen', alert);
+      }
     }
     return;
   }
@@ -205,7 +214,7 @@ const ensureConfigured = () => {
   configured = true;
 };
 
-export const showGroupArrivalNotification = ({ id, taskId, userId, title, message }) => {
+export const showGroupArrivalNotification = ({ id, taskId, userId: viewerId, title, message, taskTitle, isDemo }) => {
   ensureConfigured();
   PushNotification.localNotification({
     id: String(id),
@@ -214,7 +223,15 @@ export const showGroupArrivalNotification = ({ id, taskId, userId, title, messag
     message: message || 'Everyone has arrived at the destination. You can come now.',
     playSound: true,
     soundName: 'default',
-    userInfo: { kind: 'group-arrival', taskId: Number(taskId), userId: String(userId) },
+    userInfo: {
+      kind: 'group-arrival',
+      taskId: Number(taskId),
+      userId: String(viewerId),
+      notificationId: id,
+      taskTitle,
+      message,
+      isDemo: Boolean(isDemo),
+    },
   });
 };
 const cancelScheduled = () => {

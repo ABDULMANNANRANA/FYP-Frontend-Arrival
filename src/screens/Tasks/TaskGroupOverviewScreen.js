@@ -14,6 +14,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useFocusEffect } from '@react-navigation/native';
 import { WebView } from 'react-native-webview';
 import Icon from '@react-native-vector-icons/ionicons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -227,9 +228,11 @@ const TaskGroupOverviewScreen = ({ navigation, route }) => {
     [routeTask?.id, navigation],
   );
 
-  useEffect(() => {
-    loadDetail();
-  }, [loadDetail]);
+  useFocusEffect(
+    useCallback(() => {
+      loadDetail();
+    }, [loadDetail]),
+  );
 
   // -------------------------------------------------------------------
   // Derived values
@@ -267,7 +270,18 @@ const TaskGroupOverviewScreen = ({ navigation, route }) => {
     String(assignedTo) === String(currentUserId);
   const pickedByOther = assignedTo != null && currentUserId != null && !pickedByMe;
   const picked = assignedTo != null;
-
+  const mentionedByMe = currentUserId != null &&
+    (Array.isArray(task?.mentions) ? task.mentions : []).some(mention => {
+      const mentionedId = mention?.mentionedUserId ?? mention?.MentionedUserId ??
+        mention?.userId ?? mention?.UserId;
+      return mentionedId != null && String(mentionedId) === String(currentUserId);
+    });
+  const taskHasMentions = Array.isArray(task?.mentions) && task.mentions.length > 0;
+  const canStartDemoTrip = hasPlace && geofenceOn && !isDone && !isGroupArrival &&
+    (taskHasMentions
+      ? mentionedByMe && (assignedTo == null || pickedByMe)
+      : pickedByMe);
+  const demoCanCompleteTask = pickedByMe || (mentionedByMe && assignedTo == null);
   const statusChip = isDone
     ? { label: 'COMPLETED', bg: colors.successSoft, fg: colors.success, icon: 'checkmark-circle' }
     : pickedByMe
@@ -760,6 +774,23 @@ const TaskGroupOverviewScreen = ({ navigation, route }) => {
                 <Text style={[styles.locationBtnSecondaryText, { color: colors.primary }]}>OPEN MAP</Text>
               </TouchableOpacity>
             </View>
+            {canStartDemoTrip ? (
+              <TouchableOpacity
+                accessibilityRole="button"
+                testID="start-group-demo-trip"
+                style={[styles.demoTripButton, { backgroundColor: colors.primary }]}
+                onPress={() => navigation.navigate('LocationDemoTripScreen', {
+                  task,
+                  demoCanMarkDone: demoCanCompleteTask,
+                  autoCompleteOnArrival: demoCanCompleteTask,
+                  demoArrivalTitle: 'YOU HAVE ARRIVED',
+                })}
+                activeOpacity={0.85}
+              >
+                <Icon name="play-circle-outline" size={19} color="#FFFFFF" />
+                <Text style={styles.demoTripButtonText}>START DEMO TRIP</Text>
+              </TouchableOpacity>
+            ) : null}
           </View>
         ) : placeMissing ? (
           <View style={[styles.card, styles.warningCard, { backgroundColor: colors.warningSoft, borderColor: colors.border }]}>
@@ -1065,6 +1096,8 @@ const styles = StyleSheet.create({
   infoValue: { fontSize: 13, fontWeight: '700', marginTop: 3 },
 
   locationButtons: { flexDirection: 'row', gap: 10, marginTop: 14 },
+  demoTripButton: { minHeight: 50, borderRadius: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, marginTop: 12, paddingHorizontal: 14 },
+  demoTripButtonText: { color: '#FFFFFF', fontSize: 13, fontWeight: '800', letterSpacing: 0.4 },
   locationBtnPrimary: {
     flex: 1,
     minHeight: 46,

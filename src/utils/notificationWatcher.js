@@ -2,6 +2,7 @@ import { AppState } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { apiClient } from './apiClient';
 import { showGroupArrivalNotification } from './reminderScheduler';
+import { isCurrentRoute, navigate } from '../navigation/navigationRef';
 
 const POLL_MS = 15000;
 
@@ -44,13 +45,21 @@ export const startGroupArrivalNotificationWatcher = () => {
         const id = Number(row.id);
         if (!Number.isSafeInteger(id) || id <= lastId) continue;
         const isDemo = row.type === 'DemoGroupArrived';
-        showGroupArrivalNotification({
+        const alert = {
           id,
           taskId: row.taskId,
           userId,
+          taskTitle: row.taskTitle,
+          isDemo,
           title: isDemo ? 'DEMO MODE: Group arrival' : 'All group members arrived',
           message: row.message,
-        });
+        };
+        let opened = false;
+        const alreadyOpen = isCurrentRoute('GroupArrivalAlarmScreen', params =>
+          String(params?.taskId) === String(alert.taskId),
+        );
+        opened = alreadyOpen || navigate('GroupArrivalAlarmScreen', alert);
+        if (!opened) showGroupArrivalNotification(alert);
         lastId = id;
       }
       if (storageKey && lastId !== null) await AsyncStorage.setItem(storageKey, String(lastId));

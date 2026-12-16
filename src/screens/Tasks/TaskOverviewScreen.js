@@ -102,10 +102,15 @@ const TaskOverviewScreen = ({ navigation, route }) => {
   const [detailLoading, setDetailLoading] = useState(
     Boolean(routeTask?.id)
   );
+  const [currentUserId, setCurrentUserId] = useState(null);
 
   // Sender-only delivery report for a task that was forwarded.
   const [forwardStatus, setForwardStatus] = useState([]);
   const [forwardStatusLoading, setForwardStatusLoading] = useState(false);
+
+  useEffect(() => {
+    AsyncStorage.getItem('userId').then(setCurrentUserId).catch(() => {});
+  }, []);
 
   // Dynamic Theme Colors
   const isDark = theme?.bg === '#121212' || theme?.bg === '#000000';
@@ -158,7 +163,7 @@ const TaskOverviewScreen = ({ navigation, route }) => {
     } finally {
       setForwardStatusLoading(false);
     }
-  }, [task?.id, task?.createdBy]);
+  }, [task?.id]);
 
   useEffect(() => {
     loadForwardStatus();
@@ -258,6 +263,12 @@ const TaskOverviewScreen = ({ navigation, route }) => {
 
   const radiusMeters = taskRadiusMeters(task);
   const geofenceOn = hasPlace && task?.geofenceEnabled !== false;
+  const taskAssignedTo = task?.assignedTo ?? task?.AssignedTo ?? null;
+  const taskCreatedBy = task?.createdBy ?? task?.CreatedBy ?? null;
+  const demoRecipientId = taskAssignedTo ?? taskCreatedBy;
+  const canStartDemoTrip = hasPlace && geofenceOn && !completed && !detailLoading &&
+    currentUserId != null && demoRecipientId != null &&
+    String(currentUserId) === String(demoRecipientId);
 
   // IsTimeBased is the source of truth. A due date is present for both
   // time-based and non-time-based tasks, so it must not be used to infer mode.
@@ -1015,6 +1026,22 @@ const TaskOverviewScreen = ({ navigation, route }) => {
               <Icon name="map-outline" size={16} color="#1D4ED8" />
               <Text style={styles.openMapsText}>OPEN IN MAPS</Text>
             </TouchableOpacity>
+            {canStartDemoTrip ? (
+              <TouchableOpacity
+                accessibilityRole="button"
+                testID="start-personal-demo-trip"
+                style={styles.demoTripButton}
+                onPress={() => navigation.navigate('LocationDemoTripScreen', {
+                  task,
+                  demoCanMarkDone: true,
+                  demoArrivalTitle: 'YOU HAVE ARRIVED',
+                })}
+                activeOpacity={0.85}
+              >
+                <Icon name="play-circle-outline" size={19} color="#FFFFFF" />
+                <Text style={styles.demoTripButtonText}>START DEMO TRIP</Text>
+              </TouchableOpacity>
+            ) : null}
           </View>
         ) : null}
 
@@ -1703,6 +1730,17 @@ const styles = StyleSheet.create({
     color: '#1D4ED8',
     letterSpacing: 0.8,
   },
+  demoTripButton: {
+    minHeight: 50,
+    marginTop: 12,
+    borderRadius: 14,
+    backgroundColor: '#2563EB',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  demoTripButtonText: { color: '#FFFFFF', fontSize: 13, fontWeight: '800', letterSpacing: 0.4 },
 
   // BUTTON ACTIONS
   btnWrap: {

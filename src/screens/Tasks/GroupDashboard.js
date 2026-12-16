@@ -341,6 +341,7 @@ const GroupDashboard = ({ navigation, route }) => {
         task?.groupArrivalStatus ??
         task?.GroupArrivalStatus ??
         null,
+
     };
   }, [groupId]);
 
@@ -1613,20 +1614,13 @@ const GroupDashboard = ({ navigation, route }) => {
                           <TouchableOpacity
                             onPress={(event) => {
                               event?.stopPropagation?.();
-
-                              navigation.navigate(
-                                "GroupArrivalScreen",
-                                {
-                                  taskId: Number(task.id),
-                                  title: task.title,
-                                }
-                              );
+                              navigation.navigate("GroupArrivalScreen", {
+                                taskId: Number(task.id),
+                                title: task.title,
+                              });
                             }}
                             activeOpacity={0.75}
-                            style={[
-                              styles.arrivalChip,
-                              { borderColor: "#099D9F" },
-                            ]}
+                            style={[styles.arrivalChip, { borderColor: "#099D9F" }]}
                           >
                             <Icon
                               name="people-outline"
